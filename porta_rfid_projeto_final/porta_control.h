@@ -14,14 +14,53 @@ void atualizarEstadoReedSwitch() {
     return;
   }
 
-  portaFechadaPeloReed = lerReedSwitchFechado();
+  bool leituraAtual = lerReedSwitchFechado();
+  static bool leituraEstavel = leituraAtual;
+  static bool candidato = leituraAtual;
+  static unsigned long inicioDebounce = millis();
 
-  if (portaAbriuDesdeDestrave && portaFechadaPeloReed && !portaEstaFechada) {
-    fecharPorta();
-    registrarEvento("REED", "FECHOU_FISICAMENTE");
+  if (leituraAtual != candidato) {
+    candidato = leituraAtual;
+    inicioDebounce = millis();
   }
 
-  atualizarIndicadoresPorta();
+  if (candidato == leituraEstavel) {
+    atualizarIndicadoresPorta();
+    return;
+  }
+
+  if (millis() - inicioDebounce < 50) {
+    atualizarIndicadoresPorta();
+    return;
+  }
+
+  leituraEstavel = candidato;
+  portaFechadaPeloReed = leituraEstavel;
+  Serial.print("Reed fisico: ");
+  Serial.println(portaFechadaPeloReed ? "FECHADA" : "ABERTA");
+
+  if (!portaFechadaPeloReed) {
+    if (portaDestravada && !portaAbriuDesdeDestrave) {
+      digitalWrite(saidareleporta, LOW);
+      portaDestravada = false;
+      portaAbriuDesdeDestrave = true;
+      aguardandoFechamentoPorReed = true;
+      portaEstaFechada = false;
+      registrarEvento("REED", "ABRIU_FISICAMENTE");
+      Serial.println("Estado virtual: ABERTA");
+      atualizarIndicadoresPorta();
+    }
+  }
+  else if (portaAbriuDesdeDestrave && portaEstaFechada == false) {
+    digitalWrite(saidareleporta, LOW);
+    portaDestravada = false;
+    portaAbriuDesdeDestrave = false;
+    aguardandoFechamentoPorReed = false;
+    portaEstaFechada = true;
+    registrarEvento("REED", "FECHOU_FISICAMENTE");
+    Serial.println("Estado virtual: FECHADA");
+    atualizarIndicadoresPorta();
+  }
 }
 
 void atualizarIndicadoresPorta() {
@@ -56,33 +95,9 @@ void fecharPorta() {
 }
 
 void atualizarFechamentoAutomatico() {
-  if (!usarReedSwitch) {
-    if (portaDestravada && millis() - inicioDestravamento >= tempoMaximoDestravado) {
-      fecharPorta();
-      registrarEvento("AUTO_TIMEOUT", "FECHOU");
-    }
-    return;
-  }
-
-  if (!aguardandoFechamentoPorReed) {
-    return;
-  }
-
-  if (!portaFechadaPeloReed) {
-    digitalWrite(saidareleporta, LOW);
-    portaDestravada = false;
-    aguardandoFechamentoPorReed = false;
-    portaAbriuDesdeDestrave = true;
-
-    // O estado virtual continua ABERTO enquanto o usuário mantém a porta aberta
-    // fisicamente. Somente um comando fechar/fechamento manual pode fechá-lo.
-    portaEstaFechada = false;
-    atualizarIndicadoresPorta();
-    registrarEvento("REED", "ABRIU_FISICAMENTE");
-    return;
-  }
-
-  if (!portaAbriuDesdeDestrave && millis() - inicioDestravamento >= tempoMaximoDestravado) {
+  // Sempre aplica timeout do destravamento para evitar estado travado quando
+  // o Reed estiver desconectado, invertido ou com leitura instavel.
+  if (portaDestravada && millis() - inicioDestravamento >= tempoMaximoDestravado) {
     fecharPorta();
     registrarEvento("AUTO_TIMEOUT", "FECHOU");
   }

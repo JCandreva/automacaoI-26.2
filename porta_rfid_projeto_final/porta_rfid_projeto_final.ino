@@ -10,6 +10,11 @@ static const int buzzer = 26;
 static const int amarelo = 27;
 static const int verde = 14;
 static const int reedSwitch = 33;
+static const int nfcSs = 5;
+static const int nfcRst = 21;
+static const int nfcSck = 18;
+static const int nfcMiso = 19;
+static const int nfcMosi = 23;
 
 const char* wifiStaSsid = "";
 const char* wifiStaPassword = "";
@@ -17,7 +22,7 @@ const long gmtOffsetSeconds = -3 * 3600;
 const int daylightOffsetSeconds = 0;
 
 WiFiServer server(80);
-MFRC522 mfrc522(5, 21);
+MFRC522 mfrc522(nfcSs, nfcRst);
 Preferences preferences;
 
 bool portaEstaFechada = true;
@@ -33,8 +38,14 @@ long long epochBaseSegundos = 0;
 unsigned long millisBaseHorario = 0;
 unsigned long inicioDestravamento = 0;
 unsigned long inicioAberturaSemReed = 0;
-const unsigned long tempoMaximoDestravado = 30000;
+const unsigned long tempoMaximoDestravado = 10000;
 const unsigned long ttlAberturaSemReed = 2000;
+const bool modoDiagnosticoNfc = true;
+unsigned long nfcDiagLeiturasOk = 0;
+unsigned long nfcDiagFalhasLeitura = 0;
+unsigned long nfcDiagRecuperacoes = 0;
+unsigned long nfcDiagTentativas = 0;
+unsigned long nfcDiagUltimoPrint = 0;
 
 static const int MAX_TAGS = 10;
 static const int MAX_LOGS = 10;
@@ -75,16 +86,18 @@ void setup() {
   iniciarHorario();
   server.begin();
 
-  // ESP32 padrão VSPI: SCK=18, MISO=19, MOSI=23, SS/SDA=5
-  pinMode(21, OUTPUT);
-  digitalWrite(21, LOW);
+  // ESP32 padrao VSPI: SCK=18, MISO=19, MOSI=23, SS/SDA=5
+  pinMode(nfcRst, OUTPUT);
+  digitalWrite(nfcRst, LOW);
   delay(20);
-  digitalWrite(21, HIGH);
+  digitalWrite(nfcRst, HIGH);
   delay(50);
 
   SPI.end();
-  SPI.begin(18, 19, 23, 5);
+  SPI.begin(nfcSck, nfcMiso, nfcMosi, nfcSs);
   mfrc522.PCD_Init();
+  mfrc522.PCD_AntennaOn();
+  mfrc522.PCD_SetAntennaGain(MFRC522::RxGain_max);
   delay(100);
 
   byte versaoMFRC522 = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
@@ -116,5 +129,6 @@ void loop() {
   processarBotaoFisico();
   wifiLoop();
   nfcLoop();
+  nfcDiagnosticoLoop();
   // Serial.println(lerReedSwitchFechado());
 }

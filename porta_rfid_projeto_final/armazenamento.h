@@ -4,6 +4,34 @@ void mudarEstadoPorta(const String &origem);
 String decodificarUrl(const String &texto);
 String formatarEpoch(long long epochSegundos);
 long long converterDataHoraParaEpoch(int ano, unsigned mes, unsigned dia, unsigned hora, unsigned minuto, unsigned segundo);
+void abrirPorta();
+bool lerReedSwitchFechado();
+void fecharPorta();
+void nfcDiagnosticoLoop();
+
+bool nfcVersaoValida(byte versao) {
+  return versao != 0x00 && versao != 0xFF;
+}
+
+void nfcReiniciarHardware(const char *motivo) {
+  digitalWrite(nfcRst, LOW);
+  delay(10);
+  digitalWrite(nfcRst, HIGH);
+  delay(50);
+
+  SPI.end();
+  SPI.begin(nfcSck, nfcMiso, nfcMosi, nfcSs);
+  mfrc522.PCD_Init();
+  mfrc522.PCD_AntennaOn();
+  mfrc522.PCD_SetAntennaGain(MFRC522::RxGain_max);
+
+  nfcDiagRecuperacoes++;
+  if (modoDiagnosticoNfc) {
+    Serial.print("NFC_DIAG: reset HW aplicado (motivo=");
+    Serial.print(motivo);
+    Serial.println(").");
+  }
+}
 
 String uidParaString(byte *uidBytes, byte uidSize) {
   String uid = "";
@@ -322,36 +350,94 @@ bool definirHorarioAtual(const String &valor) {
   return true;
 }
 
-void nfcLoop(){
-  static unsigned long ultimaLeituraTag = 0;
-  static String ultimoUidProcessado = "";
-
-  if (!mfrc522.PICC_IsNewCardPresent()) {
-    ultimoUidProcessado = "";
+void nfcDiagnosticoLoop() {
+  if (!modoDiagnosticoNfc) {
     return;
   }
 
+  if (millis() - nfcDiagUltimoPrint < 2000) {
+    return;
+  }
+
+  nfcDiagUltimoPrint = millis();
+
+  byte versao = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  byte txControl = mfrc522.PCD_ReadRegister(MFRC522::TxControlReg);
+  byte error = mfrc522.PCD_ReadRegister(MFRC522::ErrorReg);
+  byte status1 = mfrc522.PCD_ReadRegister(MFRC522::Status1Reg);
+  byte status2 = mfrc522.PCD_ReadRegister(MFRC522::Status2Reg);
+  byte comIrq = mfrc522.PCD_ReadRegister(MFRC522::ComIrqReg);
+
+  Serial.print("NFC_DIAG T=");
+  Serial.print(nfcDiagTentativas);
+  Serial.print(" OK=");
+  Serial.print(nfcDiagLeiturasOk);
+  Serial.print(" FAIL=");
+  Serial.print(nfcDiagFalhasLeitura);
+  Serial.print(" REC=");
+  Serial.print(nfcDiagRecuperacoes);
+  Serial.print(" VER=0x");
+  Serial.print(versao, HEX);
+  Serial.print(" TX=0x");
+  Serial.print(txControl, HEX);
+  Serial.print(" ERR=0x");
+  Serial.print(error, HEX);
+  Serial.print(" S1=0x");
+  Serial.print(status1, HEX);
+  Serial.print(" S2=0x");
+  Serial.print(status2, HEX);
+  Serial.print(" IRQ=0x");
+  Serial.println(comIrq, HEX);
+
+  if (!nfcVersaoValida(versao)) {
+    nfcReiniciarHardware("VersionReg invalido no diagnostico");
+  }
+}
+
+void nfcLoop(){
+  static unsigned long ultimaLeituraTag = 0;
+  static int falhasConsecutivas = 0;
+
+  byte versao = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  if (!nfcVersaoValida(versao)) {
+    nfcDiagFalhasLeitura++;
+    falhasConsecutivas++;
+    if (falhasConsecutivas >= 2) {
+      nfcReiniciarHardware("VersionReg invalido no loop");
+      falhasConsecutivas = 0;
+    }
+    return;
+  }
+
+  if (!mfrc522.PICC_IsNewCardPresent()) {
+    return;
+  }
+
+  nfcDiagTentativas++;
+
   if (!mfrc522.PICC_ReadCardSerial()) {
+    nfcDiagFalhasLeitura++;
+    falhasConsecutivas++;
+    if (falhasConsecutivas >= 3) {
+      mfrc522.PICC_HaltA();
+      mfrc522.PCD_StopCrypto1();
+      nfcReiniciarHardware("3 falhas de leitura");
+      falhasConsecutivas = 0;
+    }
+    return;
+  }
+
+  nfcDiagLeiturasOk++;
+  falhasConsecutivas = 0;
+
+  if (millis() - ultimaLeituraTag < 700) {
+    mfrc522.PICC_HaltA();
+    mfrc522.PCD_StopCrypto1();
     return;
   }
 
   String uid = uidParaString(mfrc522.uid.uidByte, mfrc522.uid.size);
-
-  // Impede processar várias vezes enquanto a mesma tag permanece sobre o leitor.
-  if (uid == ultimoUidProcessado) {
-    mfrc522.PICC_HaltA();
-    mfrc522.PCD_StopCrypto1();
-    return;
-  }
-
-  if (millis() - ultimaLeituraTag < 500) {
-    mfrc522.PICC_HaltA();
-    mfrc522.PCD_StopCrypto1();
-    return;
-  }
-
   ultimaLeituraTag = millis();
-  ultimoUidProcessado = uid;
 
   Serial.print("Tag lida: ");
   Serial.println(uid);
@@ -371,7 +457,24 @@ void nfcLoop(){
     String nomeTag = "";
     if (tagAutorizada(uid, nomeTag)) {
       Serial.println("Tag autorizada.");
-      mudarEstadoPorta(nomeTag);
+
+      if (usarReedSwitch && lerReedSwitchFechado()) {
+        portaFechadaPeloReed = true;
+        if (!portaEstaFechada || portaAbriuDesdeDestrave) {
+          fecharPorta();
+          Serial.println("Estado virtual sincronizado: FECHADA pelo Reed.");
+        }
+      }
+
+      if (portaEstaFechada) {
+        abrirPorta();
+        registrarEvento(nomeTag, "ABRIU");
+        tone(buzzer, 500, 500);
+        Serial.println("Comando NFC: ABRIU");
+      }
+      else {
+        Serial.println("Porta fisicamente aberta; aguarde o fechamento.");
+      }
     }
     else {
       Serial.println("Tag nao autorizada.");
