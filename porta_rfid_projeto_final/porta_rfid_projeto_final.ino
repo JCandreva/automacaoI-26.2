@@ -9,6 +9,7 @@ static const int botao = 12;
 static const int buzzer = 26;
 static const int amarelo = 27;
 static const int verde = 14;
+static const int vermelho = 22;
 static const int reedSwitch = 33;
 static const int nfcSs = 5;
 static const int nfcRst = 21;
@@ -71,15 +72,18 @@ int quantidadeLogs = 0;
 #include "pagina.h"
 
 void setup() {
-  Serial.begin(9600);
+  Serial.begin(115200);
+  Serial.print("Motivo do reset: ");
+  Serial.println((int)esp_reset_reason());
   pinMode(saidareleporta, OUTPUT);
   pinMode(botao, INPUT_PULLUP);
   pinMode(amarelo, OUTPUT);
   pinMode(verde, OUTPUT);
+  pinMode(vermelho, OUTPUT);
   pinMode(reedSwitch, INPUT_PULLUP);
   digitalWrite(amarelo, HIGH);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("portafoda", "toctocqueme");
+  WiFi.softAP("Abre a porta, Mariquinha", "eunaoabro");
   if (strlen(wifiStaSsid) > 0) {
     WiFi.begin(wifiStaSsid, wifiStaPassword);
   }

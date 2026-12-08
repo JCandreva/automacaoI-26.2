@@ -490,6 +490,19 @@ void nfcLoop() {
     else {
       Serial.println("Tag nao autorizada.");
       registrarEvento("NAO AUTORIZADA", "NEGADO");
+      tone(buzzer, 100, 500);
+      digitalWrite(vermelho, HIGH);
+      delay(500);
+      digitalWrite(vermelho, LOW);
+      delay(250);
+      tone(buzzer, 100, 1000);
+      digitalWrite(vermelho, HIGH);
+      delay(500);
+      digitalWrite(vermelho, LOW);
+      delay(250);
+      digitalWrite(vermelho, HIGH);
+      delay(250);
+      digitalWrite(vermelho, LOW);
     }
   }
 

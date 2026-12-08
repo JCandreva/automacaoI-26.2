@@ -22,6 +22,18 @@ void wifiLoop(){
 		client.read();
 	}
 
+	if (request.length() == 0) {
+	client.stop();
+	return;
+	}
+
+	if (request.indexOf("GET /favicon") >= 0) {
+		client.println("HTTP/1.1 404 Not Found");
+		client.println("Connection: close");
+		client.println();
+		client.stop();
+		return;
+	}
 	if (request.indexOf("GET /mudarestadoporta") >= 0) {
 		mudarEstadoPorta("WEB");
 	}
@@ -153,14 +165,9 @@ void wifiLoop(){
 	client.println("</style>");
 	client.println("<script>");
 	client.println("async function atualizarPagina(){");
-	client.println("const resposta = await fetch('/status');");
-	client.println("const linhas = (await resposta.text()).split('\\n');");
-	client.println("document.getElementById('horario').textContent = linhas[0] || '';");
-	client.println("document.getElementById('porta').textContent = (linhas[1] === '1') ? 'fechada' : 'aberta';");
-	client.println("document.getElementById('reed').textContent = (linhas[2] === '1') ? 'fechada' : 'aberta';");
-	client.println("document.getElementById('totaltags').textContent = linhas[3] || '0';");
-	client.println("const modoAtivo = linhas[4] === '1';");
-	client.println("document.getElementById('modoCadastro').style.display = modoAtivo ? 'block' : 'none';");
+	client.println("const ctl = new AbortController(); setTimeout(function(){ ctl.abort(); }, 4000);");
+	client.println("const resposta = await fetch('/status', {cache:'no-store', signal: ctl.signal});");
+	client.println("const linhas = (await resposta.text()).split(/\\r?\\n/).map(function(l){ return l.trim(); });");
 	client.println("document.getElementById('modoCadastroAviso').style.display = modoAtivo ? 'block' : 'none';");
 	client.println("document.getElementById('nomeCadastro').textContent = linhas[5] || '';");
 	client.println("const tagsBody = document.getElementById('tagsBody'); tagsBody.innerHTML = '';");
@@ -178,7 +185,8 @@ void wifiLoop(){
 	client.println("atualizarPagina();");
 	client.println("}");
 	client.println("async function limparTags(){ await fetch('/limpartags'); atualizarPagina(); }");
-	client.println("window.addEventListener('load', function(){ atualizarPagina(); setInterval(atualizarPagina, 3000); });");
+	client.println("async function ciclo(){ try { await atualizarPagina(); } catch(e) { console.log(e); } setTimeout(ciclo, 3000); }");
+	client.println("window.addEventListener('load', ciclo);");
 	client.println("</script></head>");
 	client.println("<body><div class='page'>");
 	client.println("<section class='hero'><div class='eyebrow'>Controle de acesso</div><h1>ESP32 Web Server</h1><p class='lead'>Acompanhe a porta em tempo real, sincronize o horario de Brasilia, cadastre tags NFC e veja o historico de eventos sem recarregar a pagina.</p></section>");
