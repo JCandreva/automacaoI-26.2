@@ -13,6 +13,18 @@ bool nfcVersaoValida(byte versao) {
   return versao != 0x00 && versao != 0xFF;
 }
 
+bool nfcConfigOk() {
+  byte versao = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  if (!nfcVersaoValida(versao)) return false;
+
+  byte tx    = mfrc522.PCD_ReadRegister(MFRC522::TxControlReg);
+  byte rfcfg = mfrc522.PCD_ReadRegister(MFRC522::RFCfgReg);
+
+  bool antenaLigada = (tx & 0x03) == 0x03;
+  bool ganhoMax     = (rfcfg & 0x70) == 0x70;   // padrao de fabrica seria 0x40
+  return antenaLigada && ganhoMax;
+}
+
 void nfcReiniciarHardware(const char *motivo) {
   digitalWrite(nfcRst, LOW);
   delay(10);
@@ -394,17 +406,16 @@ void nfcDiagnosticoLoop() {
   }
 }
 
-void nfcLoop(){
+void nfcLoop() {
   static unsigned long ultimaLeituraTag = 0;
+  static unsigned long ultimoReset = 0;
   static int falhasConsecutivas = 0;
 
-  byte versao = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
-  if (!nfcVersaoValida(versao)) {
+  if (!nfcConfigOk()) {
     nfcDiagFalhasLeitura++;
-    falhasConsecutivas++;
-    if (falhasConsecutivas >= 2) {
-      nfcReiniciarHardware("VersionReg invalido no loop");
-      falhasConsecutivas = 0;
+    if (millis() - ultimoReset > 500) {      // evita reset em loop se o modulo estiver desconectado
+      nfcReiniciarHardware("config perdida (antena/ganho/versao)");
+      ultimoReset = millis();
     }
     return;
   }
