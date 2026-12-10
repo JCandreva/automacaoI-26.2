@@ -76,6 +76,19 @@ void wifiLoop(){
 
 	atualizarEstadoReedSwitch();
 
+	if (request.indexOf("GET /mudarestadoporta") >= 0 ||
+		request.indexOf("GET /cadastrotag") >= 0 ||
+		request.indexOf("GET /limpartags") >= 0 ||
+		request.indexOf("GET /sethora") >= 0 ||
+		request.indexOf("GET /apagarTag") >= 0) {
+			client.println("HTTP/1.1 200 OK");
+			client.println("Content-type:text/plain");
+			client.println("Connection: close");
+			client.println();
+			client.println("OK");
+			client.stop();
+		return;
+	}
 	if (request.indexOf("GET /status") >= 0) {
 		client.println("HTTP/1.1 200 OK");
 		client.println("Content-type:text/plain");
@@ -164,29 +177,93 @@ void wifiLoop(){
 	client.println("@media (max-width:640px){.page{padding:14px 10px 26px;} .hero,.panel,.card{border-radius:18px;} input{width:100%;min-width:0;} button,a.button{width:100%;}}");
 	client.println("</style>");
 	client.println("<script>");
-	client.println("async function atualizarPagina(){");
-	client.println("const ctl = new AbortController(); setTimeout(function(){ ctl.abort(); }, 4000);");
-	client.println("const resposta = await fetch('/status', {cache:'no-store', signal: ctl.signal});");
-	client.println("const linhas = (await resposta.text()).split(/\\r?\\n/).map(function(l){ return l.trim(); });");
-	client.println("document.getElementById('modoCadastroAviso').style.display = modoAtivo ? 'block' : 'none';");
-	client.println("document.getElementById('nomeCadastro').textContent = linhas[5] || '';");
-	client.println("const tagsBody = document.getElementById('tagsBody'); tagsBody.innerHTML = '';");
-	client.println("if (linhas[6]) { linhas[6].split('||').forEach(function(item){ if (!item) return; const partes = item.split('|'); const row = document.createElement('tr'); row.innerHTML = '<td>' + (partes[0] || '') + '</td><td>' + (partes[1] || '') + '</td><td><a href=\\\"/apagarTag?uid=' + encodeURIComponent(partes[0] || '') + '\\\" class=\\\"button secondary\\\">Apagar</a></td>'; tagsBody.appendChild(row); }); }\n");
-	client.println("const logsBody = document.getElementById('logsBody'); logsBody.innerHTML = '';");
-	client.println("if (linhas[7]) { linhas[7].split('||').forEach(function(item){ if (!item) return; const partes = item.split('|'); const row = document.createElement('tr'); row.innerHTML = '<td>' + (partes[0] || '') + '</td><td>' + (partes[1] || '') + '</td><td>' + (partes[2] || '') + '</td>'; logsBody.appendChild(row); }); }");
-	client.println("}");
-	client.println("async function acionarPorta(){ await fetch('/mudarestadoporta'); atualizarPagina(); }");
-	client.println("async function cadastrarTag(){");
-	client.println("const campoNome = document.getElementById('campoNomeCadastro');");
-	client.println("const nome = encodeURIComponent(campoNome.value.trim());");
-	client.println("if (!nome) return;");
-	client.println("await fetch('/cadastrotag?nome=' + nome);");
-	client.println("campoNome.value = '';");
-	client.println("atualizarPagina();");
-	client.println("}");
-	client.println("async function limparTags(){ await fetch('/limpartags'); atualizarPagina(); }");
-	client.println("async function ciclo(){ try { await atualizarPagina(); } catch(e) { console.log(e); } setTimeout(ciclo, 3000); }");
-	client.println("window.addEventListener('load', ciclo);");
+	client.print(R"rawliteral(
+async function atualizarPagina(){
+  const ctl = new AbortController();
+  const timer = setTimeout(function(){ ctl.abort(); }, 4000);
+  try {
+    const resposta = await fetch('/status', {cache:'no-store', signal: ctl.signal});
+    const linhas = (await resposta.text()).replace(/\r/g, '').split('\n');
+
+    document.getElementById('horario').textContent = linhas[0] || '';
+    document.getElementById('porta').textContent = (linhas[1] === '1') ? 'fechada' : 'aberta';
+    document.getElementById('reed').textContent = (linhas[2] === '1') ? 'fechada' : 'aberta';
+    document.getElementById('totaltags').textContent = linhas[3] || '0';
+
+    const modoAtivo = linhas[4] === '1';
+    document.getElementById('modoCadastro').style.display = modoAtivo ? 'inline-flex' : 'none';
+    document.getElementById('modoCadastroAviso').style.display = modoAtivo ? 'inline-flex' : 'none';
+    document.getElementById('nomeCadastro').textContent = linhas[5] || '';
+
+    const tagsBody = document.getElementById('tagsBody');
+    tagsBody.innerHTML = '';
+    if (linhas[6]) {
+      linhas[6].split('||').forEach(function(item){
+        if (!item) return;
+        const p = item.split('|');
+        const tr = document.createElement('tr');
+        const td1 = document.createElement('td'); td1.textContent = p[0] || '';
+        const td2 = document.createElement('td'); td2.textContent = p[1] || '';
+        const td3 = document.createElement('td');
+        const b = document.createElement('button');
+				b.type = 'button';
+				b.className = 'secondary';
+				b.textContent = 'Apagar';
+				b.addEventListener('click', function(){ apagarTag(p[0] || ''); });
+				td3.appendChild(b);
+        tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+        tagsBody.appendChild(tr);
+      });
+    }
+
+    const logsBody = document.getElementById('logsBody');
+    logsBody.innerHTML = '';
+    if (linhas[7]) {
+      linhas[7].split('||').forEach(function(item){
+        if (!item) return;
+        const p = item.split('|');
+        const tr = document.createElement('tr');
+        for (let i = 0; i < 3; i++) {
+          const td = document.createElement('td');
+          td.textContent = p[i] || '';
+          tr.appendChild(td);
+        }
+        logsBody.appendChild(tr);
+      });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function acionarPorta(){ await fetch('/mudarestadoporta'); atualizarPagina(); }
+
+async function cadastrarTag(){
+  const campo = document.getElementById('campoNomeCadastro');
+  const nome = encodeURIComponent(campo.value.trim());
+  if (!nome) return;
+  await fetch('/cadastrotag?nome=' + nome);
+  campo.value = '';
+  atualizarPagina();
+}
+
+async function limparTags(){ await fetch('/limpartags'); atualizarPagina(); }
+async function sincronizarHora(){
+  const agora = new Date().toLocaleString('sv-SE', {timeZone:'America/Sao_Paulo', hour12:false});
+  await fetch('/sethora?valor=' + encodeURIComponent(agora));
+  atualizarPagina();
+}
+
+async function apagarTag(uid){
+  await fetch('/apagarTag?uid=' + encodeURIComponent(uid));
+  atualizarPagina();
+}
+async function ciclo(){
+  try { await atualizarPagina(); } catch (e) { console.log(e); }
+  setTimeout(ciclo, 3000);
+}
+window.addEventListener('load', ciclo);
+)rawliteral");
 	client.println("</script></head>");
 	client.println("<body><div class='page'>");
 	client.println("<section class='hero'><div class='eyebrow'>Controle de acesso</div><h1>ESP32 Web Server</h1><p class='lead'>Acompanhe a porta em tempo real, sincronize o horario de Brasilia, cadastre tags NFC e veja o historico de eventos sem recarregar a pagina.</p></section>");
@@ -208,7 +285,7 @@ void wifiLoop(){
 	if (!horarioDefinido) {
 		client.println("<p class='badge status-warn'>Horario nao sincronizado. Use a sincronizacao de Brasilia.</p>");
 	}
-	client.println("<div class='actions'><button type='button' class='primary' onclick='acionarPorta()'>Acionar porta</button><a class='button secondary sync-link' href='#' onclick=\"window.location='/sethora?valor='+encodeURIComponent(new Date().toLocaleString('sv-SE',{timeZone:'America/Sao_Paulo',hour12:false})); return false;\">Sincronizar hora de Brasilia</a></div>");
+	client.println("<div class='actions'><button type='button' class='primary' onclick='acionarPorta()'>Acionar porta</button><button type='button' class='secondary' onclick='sincronizarHora()'>Sincronizar hora de Brasilia</button></div>");
 	client.println("<div class='actions'><input id='campoNomeCadastro' type='text' placeholder='Nome da pessoa' required><button type='button' class='secondary' onclick='cadastrarTag()'>Cadastrar proxima tag</button><button type='button' class='ghost' onclick='limparTags()'>Limpar tags salvas</button></div>");
 	client.println("<p id='modoCadastro' class='badge' style='display:");
 	client.println(modoCadastroTag ? "inline-flex" : "none");
@@ -223,7 +300,7 @@ void wifiLoop(){
 	client.println(String(quantidadeTagsAutorizadas));
 	client.println(" cadastradas</span></div><table><tr><th>UID</th><th>Nome</th><th>Ação</th></tr><tbody id='tagsBody'>");
 	for (int i = 0; i < quantidadeTagsAutorizadas; i++) {
-		client.println("<tr><td>" + tagsAutorizadas[i].uid + "</td><td>" + tagsAutorizadas[i].nome + "</td><td><a href='/apagarTag?uid=" + tagsAutorizadas[i].uid + "' class='button secondary'>Apagar</a></td></tr>");
+		client.println("<tr><td>" + tagsAutorizadas[i].uid + "</td><td>" + tagsAutorizadas[i].nome + "</td><td><button type='button' class='secondary' onclick=\"apagarTag('" + tagsAutorizadas[i].uid + "')\">Apagar</button></td></tr>");
 	}
 	if (quantidadeTagsAutorizadas == 0) {
 		client.println("<tr><td colspan='3' class='empty'>Nenhuma tag cadastrada.</td></tr>");
