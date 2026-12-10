@@ -73,7 +73,9 @@ void wifiLoop(){
 			Serial.println("Nao foi possivel localizar a tag para remover.");
 		}
 	}
-
+	if (request.indexOf("GET /desarmaralarme") >= 0) {
+		desativarAlarme("WEB");
+	}
 	atualizarEstadoReedSwitch();
 
 	if (request.indexOf("GET /mudarestadoporta") >= 0 ||
@@ -124,6 +126,7 @@ void wifiLoop(){
 			logsRows += logsEventos[i].acao;
 		}
 		client.println(logsRows);
+		client.println(alarmeAtivo ? "1" : "0");
 		client.println();
 		client.stop();
 		return;
@@ -189,6 +192,7 @@ async function atualizarPagina(){
     document.getElementById('porta').textContent = (linhas[1] === '1') ? 'fechada' : 'aberta';
     document.getElementById('reed').textContent = (linhas[2] === '1') ? 'fechada' : 'aberta';
     document.getElementById('totaltags').textContent = linhas[3] || '0';
+		document.getElementById('alarme').style.display = (linhas[8] === '1') ? 'flex' : 'none';
 
     const modoAtivo = linhas[4] === '1';
     document.getElementById('modoCadastro').style.display = modoAtivo ? 'inline-flex' : 'none';
@@ -262,11 +266,13 @@ async function ciclo(){
   try { await atualizarPagina(); } catch (e) { console.log(e); }
   setTimeout(ciclo, 3000);
 }
+async function desarmarAlarme(){ await fetch('/desarmaralarme'); atualizarPagina(); }
 window.addEventListener('load', ciclo);
 )rawliteral");
 	client.println("</script></head>");
 	client.println("<body><div class='page'>");
 	client.println("<section class='hero'><div class='eyebrow'>Controle de acesso</div><h1>ESP32 Web Server</h1><p class='lead'>Acompanhe a porta em tempo real, sincronize o horario de Brasilia, cadastre tags NFC e veja o historico de eventos sem recarregar a pagina.</p></section>");
+		client.println("<div id='alarme' style='display:none;margin-top:14px;padding:16px 18px;border-radius:16px;background:rgba(255,124,124,.15);border:1px solid #ff7c7c;color:#ff7c7c;font-weight:700;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;'><span>ALARME: porta aberta sem autorizacao!</span><button type='button' class='secondary' onclick='desarmarAlarme()'>Desarmar</button></div>");
 	client.println("<div class='grid'>");
 	client.println("<div class='card'><h2>Horario</h2><div class='metric' id='horario'>");
 	client.println(obterDataHoraAtual());

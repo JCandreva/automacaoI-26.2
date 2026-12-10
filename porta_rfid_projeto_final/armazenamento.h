@@ -8,6 +8,8 @@ void abrirPorta();
 bool lerReedSwitchFechado();
 void fecharPorta();
 void nfcDiagnosticoLoop();
+void desativarAlarme(const String &quem);
+void iniciarAvisoNegado();
 
 bool nfcVersaoValida(byte versao) {
   return versao != 0x00 && versao != 0xFF;
@@ -468,7 +470,9 @@ void nfcLoop() {
     String nomeTag = "";
     if (tagAutorizada(uid, nomeTag)) {
       Serial.println("Tag autorizada.");
-
+      if (alarmeAtivo) {
+        desativarAlarme(nomeTag);
+      }
       if (usarReedSwitch && lerReedSwitchFechado()) {
         portaFechadaPeloReed = true;
         if (!portaEstaFechada || portaAbriuDesdeDestrave) {
@@ -490,19 +494,7 @@ void nfcLoop() {
     else {
       Serial.println("Tag nao autorizada.");
       registrarEvento("NAO AUTORIZADA", "NEGADO");
-      tone(buzzer, 100, 500);
-      digitalWrite(vermelho, HIGH);
-      delay(500);
-      digitalWrite(vermelho, LOW);
-      delay(250);
-      tone(buzzer, 100, 1000);
-      digitalWrite(vermelho, HIGH);
-      delay(500);
-      digitalWrite(vermelho, LOW);
-      delay(250);
-      digitalWrite(vermelho, HIGH);
-      delay(250);
-      digitalWrite(vermelho, LOW);
+      iniciarAvisoNegado();
     }
   }
 

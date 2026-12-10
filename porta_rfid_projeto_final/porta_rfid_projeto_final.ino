@@ -66,6 +66,9 @@ TagAutorizada tagsAutorizadas[MAX_TAGS];
 int quantidadeTagsAutorizadas = 0;
 LogEvento logsEventos[MAX_LOGS];
 int quantidadeLogs = 0;
+bool alarmeAtivo = false;
+unsigned long inicioAlarme = 0;
+const unsigned long tempoMaximoAlarme = 60000;
 
 #include "armazenamento.h"
 #include "porta_control.h"
@@ -134,5 +137,7 @@ void loop() {
   wifiLoop();
   nfcLoop();
   nfcDiagnosticoLoop();
+  atualizarAlarme();
+  atualizarAvisoNegado();
   // Serial.println(lerReedSwitchFechado());
 }

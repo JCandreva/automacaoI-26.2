@@ -4,10 +4,14 @@ void registrarEvento(const String &nome, const String &acao);
 void atualizarIndicadoresPorta();
 void abrirPorta();
 void fecharPorta();
-
+void ativarAlarme();
+void desativarAlarme(const String &quem);
 bool lerReedSwitchFechado() {
   return !digitalRead(reedSwitch);
 }
+bool negadoAtivo = false;
+bool negadoSomLigado = false;
+unsigned long negadoInicio = 0;
 
 void atualizarEstadoReedSwitch() {
   if (!usarReedSwitch) {
@@ -50,6 +54,15 @@ void atualizarEstadoReedSwitch() {
       Serial.println("Estado virtual: ABERTA");
       atualizarIndicadoresPorta();
     }
+    else if (!portaDestravada && portaEstaFechada) {
+      // Porta abriu sem ter sido liberada: arrombamento
+      portaAbriuDesdeDestrave = true;
+      aguardandoFechamentoPorReed = true;
+      portaEstaFechada = false;          // estado virtual passa a refletir a realidade
+      registrarEvento("REED", "PORTA FORCADA");
+      ativarAlarme();
+      atualizarIndicadoresPorta();
+    }
   }
   else if (portaAbriuDesdeDestrave && portaEstaFechada == false) {
     digitalWrite(saidareleporta, LOW);
@@ -64,6 +77,11 @@ void atualizarEstadoReedSwitch() {
 }
 
 void atualizarIndicadoresPorta() {
+   if (alarmeAtivo || negadoAtivo) {
+    digitalWrite(amarelo, LOW);
+    digitalWrite(verde, LOW);
+    return;                       // o vermelho é controlado em atualizarAlarme()
+  }
   if (portaEstaFechada) {
     digitalWrite(amarelo, HIGH);
     digitalWrite(verde, LOW);
@@ -118,9 +136,92 @@ void mudarEstadoPorta(const String &origem) {
 
 void processarBotaoFisico() {
   if (!digitalRead(botao)) {
-    mudarEstadoPorta("BOTAO");
+    if (alarmeAtivo) {
+      desativarAlarme("BOTAO");
+    }
+    else {
+      mudarEstadoPorta("BOTAO");
+    }
     while (!digitalRead(botao)) {
       delay(250);
     }
   }
+}
+
+void ativarAlarme() {
+  if (alarmeAtivo) return;
+  alarmeAtivo = true;
+  inicioAlarme = millis();
+  digitalWrite(vermelho, HIGH);
+  Serial.println("ALARME: porta forcada!");
+}
+
+void desativarAlarme(const String &quem) {
+  if (!alarmeAtivo) return;
+  alarmeAtivo = false;
+  noTone(buzzer);
+  digitalWrite(vermelho, LOW);
+  registrarEvento(quem, "ALARME DESARMADO");
+  atualizarIndicadoresPorta();
+  Serial.println("Alarme desarmado.");
+}
+
+void atualizarAlarme() {
+  if (!alarmeAtivo) return;
+
+  if (millis() - inicioAlarme >= tempoMaximoAlarme) {
+    desativarAlarme("AUTO_TIMEOUT");
+    return;
+  }
+
+  static unsigned long ultimaTroca = 0;
+  static bool somLigado = false;
+  if (millis() - ultimaTroca >= 250) {
+    ultimaTroca = millis();
+    somLigado = !somLigado;
+    digitalWrite(vermelho, somLigado);        // pisca em sincronia com a sirene
+    if (somLigado) tone(buzzer, 2200);
+    else noTone(buzzer);
+  }
+}
+
+
+// ---- Aviso de tag negada (nao bloqueante) ----
+const byte negadoPulsos = 3;
+const unsigned long negadoPulsoMs = 150;     // tempo aceso/com som
+const unsigned long negadoPeriodoMs = 300;   // pulso + pausa
+
+void iniciarAvisoNegado() {
+  if (alarmeAtivo) return;                   // o alarme tem prioridade
+  negadoAtivo = true;
+  negadoSomLigado = false;
+  negadoInicio = millis();
+  atualizarIndicadoresPorta();               // apaga o amarelo na hora
+}
+
+void atualizarAvisoNegado() {
+  if (!negadoAtivo) return;
+
+  if (alarmeAtivo) {                         // alarme comecou: ele assume LED e buzzer
+    negadoAtivo = false;
+    return;
+  }
+
+  unsigned long t = millis() - negadoInicio;
+
+  if (t >= negadoPulsos * negadoPeriodoMs) {
+    negadoAtivo = false;
+    negadoSomLigado = false;
+    digitalWrite(vermelho, LOW);
+    noTone(buzzer);
+    atualizarIndicadoresPorta();             // devolve o amarelo/verde
+    return;
+  }
+
+  bool ligado = (t % negadoPeriodoMs) < negadoPulsoMs;
+  digitalWrite(vermelho, ligado);
+
+  if (ligado && !negadoSomLigado) tone(buzzer, 300);
+  if (!ligado && negadoSomLigado) noTone(buzzer);
+  negadoSomLigado = ligado;
 }
